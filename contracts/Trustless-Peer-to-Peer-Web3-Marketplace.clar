@@ -8,6 +8,9 @@
 (define-constant ERR-NOT-SELLER (err u107))
 (define-constant ERR-INVALID-STATE (err u108))
 (define-constant ERR-NOT-JUROR (err u109))
+(define-constant ERR-ALREADY-RATED (err u110))
+(define-constant ERR-INVALID-RATING (err u111))
+(define-constant ERR-TRANSACTION-NOT-COMPLETE (err u112))
 
 (define-data-var next-listing-id uint u1)
 (define-data-var next-dispute-id uint u1)
@@ -37,6 +40,24 @@
 )
 
 (define-map jurors principal uint)
+
+(define-map user-reputation
+    principal
+    {
+        total-score: uint,
+        transaction-count: uint,
+        average-rating: uint
+    }
+)
+
+(define-map transaction-ratings
+    {listing-id: uint, rater: principal}
+    {
+        rating: uint,
+        feedback: (string-ascii 200),
+        rated-user: principal
+    }
+)
 
 (define-public (create-listing (title (string-ascii 100)) (description (string-ascii 500)) (price uint))
     (let ((listing-id (var-get next-listing-id)))
@@ -139,4 +160,51 @@
 
 (define-read-only (get-dispute (dispute-id uint))
     (map-get? disputes dispute-id)
+)
+
+(define-public (rate-transaction (listing-id uint) (rating uint) (feedback (string-ascii 200)))
+    (let (
+        (listing (unwrap! (map-get? listings listing-id) ERR-LISTING-NOT-FOUND))
+        (rating-key {listing-id: listing-id, rater: tx-sender})
+        (rated-user (if (is-eq tx-sender (get seller listing))
+                        (unwrap! (get buyer listing) ERR-NOT-BUYER)
+                        (get seller listing)))
+        (current-reputation (default-to {total-score: u0, transaction-count: u0, average-rating: u0}
+                                      (map-get? user-reputation rated-user)))
+    )
+        (asserts! (>= rating u1) ERR-INVALID-RATING)
+        (asserts! (<= rating u5) ERR-INVALID-RATING)
+        (asserts! (or (is-eq (get state listing) "completed") 
+                     (is-eq (get state listing) "resolved")) ERR-TRANSACTION-NOT-COMPLETE)
+        (asserts! (or (is-eq tx-sender (get seller listing))
+                     (is-eq (some tx-sender) (get buyer listing))) ERR-NOT-AUTHORIZED)
+        (asserts! (is-none (map-get? transaction-ratings rating-key)) ERR-ALREADY-RATED)
+        
+        (map-set transaction-ratings rating-key {
+            rating: rating,
+            feedback: feedback,
+            rated-user: rated-user
+        })
+        
+        (let (
+            (new-total-score (+ (get total-score current-reputation) rating))
+            (new-transaction-count (+ (get transaction-count current-reputation) u1))
+            (new-average-rating (/ new-total-score new-transaction-count))
+        )
+            (map-set user-reputation rated-user {
+                total-score: new-total-score,
+                transaction-count: new-transaction-count,
+                average-rating: new-average-rating
+            })
+        )
+        (ok true)
+    )
+)
+
+(define-read-only (get-user-reputation (user principal))
+    (map-get? user-reputation user)
+)
+
+(define-read-only (get-transaction-rating (listing-id uint) (rater principal))
+    (map-get? transaction-ratings {listing-id: listing-id, rater: rater})
 )
