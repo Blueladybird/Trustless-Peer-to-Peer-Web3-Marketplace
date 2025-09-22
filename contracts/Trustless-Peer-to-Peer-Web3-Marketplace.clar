@@ -200,6 +200,17 @@
         (ok true)
     )
 )
+(define-public (cancel-listing (listing-id uint))
+    (let ((listing (unwrap! (map-get? listings listing-id) ERR-LISTING-NOT-FOUND)))
+        (asserts! (is-eq tx-sender (get seller listing)) ERR-NOT-SELLER)
+        (asserts! (is-eq (get state listing) "active") ERR-INVALID-STATE)
+        (asserts! (is-none (get buyer listing)) ERR-ALREADY-PURCHASED)
+        (map-set listings listing-id (merge listing {
+            state: "cancelled"
+        }))
+        (ok true)
+    )
+)
 
 (define-read-only (get-user-reputation (user principal))
     (map-get? user-reputation user)
