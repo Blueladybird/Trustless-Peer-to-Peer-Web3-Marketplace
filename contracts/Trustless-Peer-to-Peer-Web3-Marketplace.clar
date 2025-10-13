@@ -11,8 +11,10 @@
 (define-constant ERR-ALREADY-RATED (err u110))
 (define-constant ERR-INVALID-RATING (err u111))
 (define-constant ERR-TRANSACTION-NOT-COMPLETE (err u112))
+(define-constant PLATFORM-FEE-PERCENTAGE u5)
 
 (define-data-var next-listing-id uint u1)
+(define-data-var platform-address principal tx-sender)
 (define-data-var next-dispute-id uint u1)
 (define-data-var juror-stake uint u100)
 
@@ -89,10 +91,14 @@
 )
 
 (define-public (confirm-delivery (listing-id uint))
-    (let ((listing (unwrap! (map-get? listings listing-id) ERR-LISTING-NOT-FOUND)))
+    (let (
+        (listing (unwrap! (map-get? listings listing-id) ERR-LISTING-NOT-FOUND))
+        (fee (/ (* (get price listing) PLATFORM-FEE-PERCENTAGE) u100))
+    )
         (asserts! (is-eq (some tx-sender) (get buyer listing)) ERR-NOT-BUYER)
         (asserts! (is-eq (get state listing) "purchased") ERR-INVALID-STATE)
-        (try! (stx-transfer? (get price listing) (as-contract tx-sender) (get seller listing)))
+        (try! (stx-transfer? fee (as-contract tx-sender) (var-get platform-address)))
+        (try! (stx-transfer? (- (get price listing) fee) (as-contract tx-sender) (get seller listing)))
         (map-set listings listing-id (merge listing {
             state: "completed"
         }))
